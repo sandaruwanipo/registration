@@ -96,10 +96,23 @@ details.layout[open]>summary::after{content:"▴"}
 .docx-preview .nipo-page-label{position:absolute;top:-25px;left:0;z-index:5;padding:4px 9px;border-radius:4px;background:#dce5ef;color:#26384d;font:700 10px/1.2 Arial,sans-serif;letter-spacing:.8px;pointer-events:none}
 @media(max-width:950px){main{grid-template-columns:1fr}.previewwrap{min-height:0}}
 @media(max-width:560px){.two{grid-template-columns:1fr}.layout-grid{grid-template-columns:1fr}}
+
+.import-box{margin:0 0 16px;padding:14px;border:1px solid #e1e7ef;border-radius:10px;background:#fff}
+.import-box h3{margin:0 0 4px;font-size:15px;color:var(--navy)}
+.import-box .drop{border:2px dashed #9aabc0;border-radius:9px;padding:16px;background:#f8fafc;text-align:center;cursor:pointer;transition:.15s}
+.import-box .drop.dragover{border-color:var(--gold);background:#fffaf0}
+.import-box .drop b{color:var(--navy)}
+.import-result{margin-top:10px;font-size:12px;color:#33445a}
+.import-result .ok{color:#1b6b3a}.import-result .bad{color:#a12828}
 </style></head><body>
 <header><div class="eyebrow">National Intellectual Property Office · Sri Lanka</div><h1>Trademark Registration Certificate Generator</h1><p>Printer-aware certificate generation – choose ACH or DSH and the spacing, text style and logo placement follow that printer.</p></header>
 <main><section class="panel"><div class="panelhead"><h2>Certificate details</h2><span class="pill">Input form</span></div><div class="panelbody">
 
+<section class="import-box" id="importBox"><div class="quick-eyebrow">Auto-fill</div><h3>Import from officer report (.doc / .docx)</h3>
+<p class="quick-desc">Drop the internal certificate file here. Date, registration number, class, proprietor, address, goods/services and the trademark image are filled in automatically. Check the fields before generating.</p>
+<div class="drop" id="importDrop"><b>Click to choose</b> or drag and drop the report file here</div>
+<input type="file" id="importFile" accept=".doc,.docx,.txt,.rtf" hidden>
+<div class="import-result" id="importResult" role="status"></div></section>
 <div class="group printer-choice"><div class="printer-heading"><label id="printerLabel">Printer setting</label><div class="printer-toggle" role="group" aria-labelledby="printerLabel"><button type="button" class="printer-option active" data-printer="ACH" aria-pressed="true">ACH</button><button type="button" class="printer-option" data-printer="DSH" aria-pressed="false">DSH</button></div></div><input type="hidden" id="printerMode" value="ACH"><div class="printer-hint" id="printerHint"></div></div>
 
 <details class="layout" id="layoutDetails"><summary><span id="layoutTitle">Printer layout – ACH</span></summary><div class="layout-body">
@@ -531,4 +544,132 @@ $('fileCheckLocal').addEventListener('change',async e=>{
   catch(err){showFileResult('err',['Could not read that file.']);}
   e.target.value='';
 });
+
+/* ---- Import from officer's internal certificate (.doc / .docx / .txt) ---- */
+function oleStreams(u8){
+  const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  if(u8.length<512||dv.getUint32(0,true)!==0xE011CFD0)return null;
+  const ss=1<<dv.getUint16(30,true),mss=1<<dv.getUint16(32,true);
+  const nFat=dv.getUint32(44,true),dirStart=dv.getUint32(48,true),cutoff=dv.getUint32(56,true),miniStart=dv.getUint32(60,true),difStart=dv.getUint32(68,true),nDif=dv.getUint32(72,true);
+  const sec=i=>{const o=(i+1)*ss;return u8.subarray(o,o+ss);};
+  const fatIds=[];for(let i=0;i<109&&fatIds.length<nFat;i++)fatIds.push(dv.getUint32(76+i*4,true));
+  let d=difStart;for(let k=0;k<nDif&&d<0xFFFFFFFA;k++){const s=sec(d),sv=new DataView(s.buffer,s.byteOffset,s.byteLength);for(let i=0;i<ss/4-1&&fatIds.length<nFat;i++)fatIds.push(sv.getUint32(i*4,true));d=sv.getUint32(ss-4,true);}
+  const fat=[];for(const f of fatIds){const s=sec(f),sv=new DataView(s.buffer,s.byteOffset,s.byteLength);for(let i=0;i<ss/4;i++)fat.push(sv.getUint32(i*4,true));}
+  const chain=(start,table)=>{const out=[];let c=start,g=0;while(c<0xFFFFFFFA&&g++<1e6){out.push(c);c=table[c];}return out;};
+  const readBig=(start,size)=>{const ch=chain(start,fat),out=new Uint8Array(ch.length*ss);ch.forEach((c,i)=>out.set(sec(c),i*ss));return size!=null?out.subarray(0,size):out;};
+  const dir=readBig(dirStart),ents=[];
+  for(let o=0;o+128<=dir.length;o+=128){const e=new DataView(dir.buffer,dir.byteOffset+o,128),nl=e.getUint16(64,true);if(!nl)continue;
+    let name='';for(let i=0;i<nl/2-1;i++)name+=String.fromCharCode(e.getUint16(i*2,true));
+    ents.push({name,type:dir[o+66],start:e.getUint32(116,true),size:e.getUint32(120,true)});}
+  const root=ents.find(e=>e.type===5);let mini=null,miniFat=null;
+  const get=e=>{if(e.size<cutoff){
+      if(!mini){mini=readBig(root.start,root.size);const mf=readBig(miniStart),mv=new DataView(mf.buffer,mf.byteOffset,mf.byteLength);miniFat=[];for(let i=0;i<mf.length/4;i++)miniFat.push(mv.getUint32(i*4,true));}
+      const ch=chain(e.start,miniFat),out=new Uint8Array(ch.length*mss);ch.forEach((c,i)=>out.set(mini.subarray(c*mss,c*mss+mss),i*mss));return out.subarray(0,e.size);}
+    return readBig(e.start,e.size);};
+  const res={};for(const e of ents)if(e.type===2)res[e.name]=get(e);return res;
+}
+function docWordText(st){
+  const wd=st['WordDocument'];if(!wd)return null;
+  const dv=new DataView(wd.buffer,wd.byteOffset,wd.byteLength);
+  const flags=dv.getUint16(10,true),tbl=st[(flags&0x200)?'1Table':'0Table'];if(!tbl)return null;
+  // FIB: csw, cslw, then fcClx/lcbClx at fixed index 33 of FibRgFcLcb97
+  const csw=dv.getUint16(32,true),cslw=dv.getUint16(34+csw*2,true);
+  const fcBase=34+csw*2+2+cslw*4+2;               // start of FibRgFcLcb97
+  const fcClx=dv.getUint32(fcBase+33*8,true),lcbClx=dv.getUint32(fcBase+33*8+4,true);
+  const ccpText=dv.getUint32(34+csw*2+2+3*4,true); // ccpText is the 4th long of FibRgLw97 (index 3)
+  const tv=new DataView(tbl.buffer,tbl.byteOffset,tbl.byteLength);
+  let p=fcClx,end=fcClx+lcbClx;
+  while(p<end&&tbl[p]===1){p+=3+tv.getUint16(p+1,true);}   // skip Prc
+  if(tbl[p]!==2)return null;
+  const lcb=tv.getUint32(p+1,true),n=(lcb-4)/12|0;p+=5;
+  const cps=[];for(let i=0;i<=n;i++)cps.push(tv.getUint32(p+i*4,true));
+  let text='';
+  for(let i=0;i<n;i++){
+    const pcd=p+(n+1)*4+i*8,fc=tv.getUint32(pcd+2,true),len=cps[i+1]-cps[i];
+    if(fc&0x40000000){const o=(fc&0x3FFFFFFF)>>1;text+=new TextDecoder('windows-1252').decode(wd.subarray(o,o+len));}
+    else{const o=fc&0x3FFFFFFF;text+=new TextDecoder('utf-16le').decode(wd.subarray(o,o+len*2));}
+  }
+  return text;
+}
+function findImage(u8){
+  // locate embedded JPEG or PNG (the trademark) inside raw bytes
+  let best=null;
+  for(let i=0;i<u8.length-4;i++){
+    if(u8[i]===0xFF&&u8[i+1]===0xD8&&u8[i+2]===0xFF){
+      let j=u8.length-2;for(;j>i+2;j--)if(u8[j]===0xFF&&u8[j+1]===0xD9)break;
+      // use the first EOI that closes a plausible image: scan forward for the EOI followed by non-JPEG data
+      let e=-1;for(let k=i+3;k<u8.length-1;k++){if(u8[k]===0xFF&&u8[k+1]===0xD9){e=k+2;break;}}
+      if(e>0&&e-i>800){const c={type:'image/jpeg',data:u8.slice(i,e)};if(!best||c.data.length>best.data.length)best=c;i=e;}
+    }else if(u8[i]===0x89&&u8[i+1]===0x50&&u8[i+2]===0x4E&&u8[i+3]===0x47){
+      const iend=[0x49,0x45,0x4E,0x44];let e=-1;for(let k=i+8;k<u8.length-8;k++){if(u8[k]===iend[0]&&u8[k+1]===iend[1]&&u8[k+2]===iend[2]&&u8[k+3]===iend[3]){e=k+8;break;}}
+      if(e>0){const c={type:'image/png',data:u8.slice(i,e)};if(!best||c.data.length>best.data.length)best=c;i=e;}
+    }
+  }
+  return best;
+}
+function cleanSpec(s){return s.replace(/[\s\u00a0]*[-–—_.]{2,}[\s\u00a0]*$/,'').replace(/\s+/g,' ').trim();}
+const NAME_SUFFIX=/^(inc|inc\.|ltd|ltd\.|limited|llc|l\.l\.c\.|llp|plc|co|co\.|corp|corp\.|corporation|company|gmbh|ag|sa|s\.a\.|s\.a|nv|n\.v\.|bv|b\.v\.|pte|pvt|pvt\.|pty|kg|ab|oy|as|a\/s|spa|s\.p\.a\.|sdn bhd|bhd|pllc|lp|l\.p\.|ltda|srl|s\.r\.l\.|kk|k\.k\.|ltd\/ltée|llc\.|inc,)$/i;
+function splitNameAddress(s){
+  const parts=s.split(/\s*,\s*/).filter(Boolean);
+  if(parts.length<2)return{name:s.trim(),address:''};
+  let n=1;
+  while(n<parts.length-1&&NAME_SUFFIX.test(parts[n].trim()))n++;
+  return{name:parts.slice(0,n).join(', '),address:parts.slice(n).join(', ')};
+}
+function parseCertificateText(raw){
+  const t=raw.replace(/\r/g,'\n').replace(/[\u0007\u000b\u000c\u0001\u0008\u0013\u0014\u0015]/g,' ').replace(/\u00a0/g,' ').replace(/[ \t]+/g,' ').replace(/\n+/g,'\n');
+  const flat=t.replace(/\s+/g,' ');
+  const out={};
+  let m=flat.match(/Date of Application\s*:?\s*(\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*\d{4})/i);if(m)out.appDate=m[1].replace(/\s+/g,'').replace(/[.\-]/g,'/');
+  m=flat.match(/Registration\s*(?:Number|No\.?)\s*:?\s*(\d[\d\/\-]*)/i);if(m)out.regNo=m[1];
+  m=flat.match(/registered\s+in\s+class\s*(\d{1,2})\b/i);if(m)out.cls=m[1];
+  m=flat.match(/in\s+respect\s+of\s+(.+?)(?=\s+in the name of\b|\s*Witness my hand|$)/i);
+  if(m){let s=m[1];s=s.replace(/\s+in the name of[\s\S]*$/i,'');out.services=cleanSpec(s);}
+  m=flat.match(/in\s+the\s+name\s+of\s+(.+?)(?=\s+under\s+the\s+provisions|\s*Witness my hand|$)/i);
+  if(m){const r=splitNameAddress(m[1].trim());out.applicant=r.name;out.address=r.address.replace(/[\s,]+$/,'');}
+  return out;
+}
+async function readDocxText(u8){
+  const zip=await JSZip.loadAsync(u8);const f=zip.file('word/document.xml');if(!f)return{text:''};
+  const xml=await f.async('string');
+  const text=xml.replace(/<w:tab\/>/g,' ').replace(/<\/w:p>/g,'\n').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
+  let img=null;const media=Object.keys(zip.files).filter(n=>/^word\/media\/.+\.(png|jpe?g|gif|bmp|webp)$/i.test(n));
+  if(media.length){const data=await zip.file(media[0]).async('uint8array');img={type:/png$/i.test(media[0])?'image/png':'image/jpeg',data};}
+  return{text,img};
+}
+async function importCertificateFile(file){
+  const R=$('importResult');R.innerHTML='Reading '+file.name+'…';
+  try{
+    const u8=new Uint8Array(await file.arrayBuffer());let text='',img=null;
+    if(u8[0]===0x50&&u8[1]===0x4B){const r=await readDocxText(u8);text=r.text;img=r.img;}
+    else if(u8[0]===0xD0&&u8[1]===0xCF){
+      const st=oleStreams(u8);if(!st)throw new Error('Not a valid Word 97-2003 file.');
+      text=docWordText(st)||'';
+      img=findImage(st['Data']||u8)||findImage(u8);
+    }else text=new TextDecoder().decode(u8);
+    const v=parseCertificateText(text);
+    const found=[],miss=[];
+    const set=(id,val,label)=>{if(val){$(id).value=val;found.push(label);}else miss.push(label);};
+    set('appDate',v.appDate,'Date of application');set('regNo',v.regNo,'Registration number');set('classNo',v.cls,'Class');
+    set('applicant',v.applicant,'Proprietor');set('address',v.address,'Address');set('services',v.services,'Goods/services');
+    if(img){selectedTrademarkFile=null;
+      const blob=new Blob([img.data],{type:img.type});
+      const url=URL.createObjectURL(blob),im=new Image();
+      await new Promise((res,rej)=>{im.onload=res;im.onerror=()=>rej(new Error('image'));im.src=url;});
+      const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);URL.revokeObjectURL(url);
+      const png=await new Promise(r=>c.toBlob(r,'image/png'));
+      await showTrademarkPng(png,'Trademark image imported from the report.');found.push('Trademark image');
+      selectedTrademarkFile=new File([png],'mark.png',{type:'image/png'});
+    }else miss.push('Trademark image');
+    updatePreview();schedulePreview();
+    R.innerHTML='<div class="ok">Filled: '+found.join(', ')+'.</div>'+(miss.length?'<div class="bad">Not found: '+miss.join(', ')+' – please enter manually.</div>':'')+'<div>Please verify every field against the original before generating.</div>';
+    setStatus('Imported from '+file.name+'.');
+  }catch(err){console.error(err);R.innerHTML='<div class="bad">Could not read this file: '+err.message+'. Try saving it as .docx and upload again.</div>';}
+}
+const impDrop=$('importDrop'),impFile=$('importFile');
+impDrop.addEventListener('click',()=>impFile.click());
+impFile.addEventListener('change',e=>{const f=e.target.files[0];if(f)importCertificateFile(f);e.target.value='';});
+['dragenter','dragover'].forEach(ev=>impDrop.addEventListener(ev,e=>{e.preventDefault();impDrop.classList.add('dragover');}));
+['dragleave','drop'].forEach(ev=>impDrop.addEventListener(ev,e=>{e.preventDefault();impDrop.classList.remove('dragover');}));
+impDrop.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)importCertificateFile(f);});
 </script></body></html>
