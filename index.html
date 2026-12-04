@@ -282,7 +282,7 @@ function buildBodyXml(v,p,imgSize){
   if(long){
     out.push(spacer(p,mmTw(p.page2Ymm)-TOP_MARGIN_TW));
     out.push(para(p,{jc:'left',tabs:`<w:tabs><w:tab w:val="right" w:pos="${TEXT_WIDTH_TW}"/></w:tabs>`,
-      runs:run(p,'Registration Number: ',{b:true})+run(p,v.regNo,{b:true})+tabRun(p)+run(p,'Class: ',{b:true})+run(p,v.cls,{b:true})}));
+      runs:run(p,'Registration Number: ')+run(p,v.regNo,{b:true})+tabRun(p)+run(p,'Class: ')+run(p,v.cls,{b:true})}));
     out.push(spacer(p,ptTw(p.linePt)));
     const sv=v.services;
     out.push(para(p,{jc,runs:run(p,sv.charAt(0).toLocaleUpperCase()+sv.slice(1))}));
