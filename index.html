@@ -160,9 +160,9 @@ const SAMPLE={appDate:'03/10/2022',regNo:'279082',classNo:'35',applicant:'Ecolab
    Each block sits in a fixed-position row, so it starts at the same place on
    the sheet whatever the length of the text above it.                       */
 const PROFILE_DEFAULTS={
-  ACH:{dateYmm:56.4,certYmm:71.0,nameYmm:110.0,underYmm:148.9,logoYmm:181.5,witnessYmm:236.9,page2Ymm:41,
+  ACH:{dateYmm:56.4,certYmm:71.0,nameYmm:110.0,underYmm:148.9,logoYmm:181.5,witnessYmm:236.9,page2Ymm:31.3,
        fontPt:12,linePt:13.8,logoMaxWmm:55,logoMaxHmm:30,logoAlign:'right',nameComma:true,nameLead:3,justify:true},
-  DSH:{dateYmm:66.3,certYmm:80.9,nameYmm:129.6,underYmm:168.5,logoYmm:194.4,witnessYmm:240.7,page2Ymm:41,
+  DSH:{dateYmm:66.3,certYmm:80.9,nameYmm:129.6,underYmm:168.5,logoYmm:194.4,witnessYmm:240.7,page2Ymm:31.3,
        fontPt:12,linePt:13.8,logoMaxWmm:55,logoMaxHmm:30,logoAlign:'right',nameComma:false,nameLead:1,justify:true}
 };
 const NUM_FIELDS=[
@@ -178,6 +178,7 @@ function loadProfiles(){
   for(const k of Object.keys(PROFILE_DEFAULTS)){
     let saved={};
     try{saved=JSON.parse(localStorage.getItem('nipo.profile.'+k)||'{}')||{};}catch(e){}
+    if(!saved.p2lift){delete saved.page2Ymm;saved.p2lift=1;}  // one-time: drop old saved page-2 position so the 2-line lift applies
     profiles[k]={...PROFILE_DEFAULTS[k],...saved};
   }
 }
@@ -281,7 +282,7 @@ function buildBodyXml(v,p,imgSize){
   if(long){
     out.push(spacer(p,mmTw(p.page2Ymm)-TOP_MARGIN_TW));
     out.push(para(p,{jc:'left',tabs:`<w:tabs><w:tab w:val="right" w:pos="${TEXT_WIDTH_TW}"/></w:tabs>`,
-      runs:run(p,'Registration Number: ')+run(p,v.regNo,{b:true})+tabRun(p)+run(p,'Class: '+v.cls)}));
+      runs:run(p,'Registration Number: ',{b:true})+run(p,v.regNo,{b:true})+tabRun(p)+run(p,'Class: ',{b:true})+run(p,v.cls,{b:true})}));
     out.push(spacer(p,ptTw(p.linePt)));
     const sv=v.services;
     out.push(para(p,{jc,runs:run(p,sv.charAt(0).toLocaleUpperCase()+sv.slice(1))}));
